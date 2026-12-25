@@ -338,7 +338,7 @@ export function createFourPointStarTexture() {
  * from any photo image, using upper-biased cover framing so portrait faces are never cut off.
  */
 export function createCircularPhotoOrbTexture(img) {
-  const size = 384;
+  const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;

@@ -92,40 +92,59 @@ export default async (req) => {
       });
     }
 
-    // 3) POST / — upload a new photo to Netlify Blobs
+    // 3) POST / — upload 1 photo OR a batch `{ items: [{ title, dataUrl }, ...] }` to Netlify Blobs
     if (req.method === 'POST' && (relPath === '' || relPath === '/')) {
       const body = await req.json();
-      const title = String(body?.title || '圣诞回忆').trim().slice(0, 60) || '圣诞回忆';
-      const img = parseImageDataUrl(String(body?.dataUrl || ''));
-      if (!img || img.buffer.length === 0) {
+      const rawItems = Array.isArray(body?.items)
+        ? body.items.slice(0, 12)
+        : [{ title: body?.title, dataUrl: body?.dataUrl }];
+
+      const validItems = [];
+      for (const it of rawItems) {
+        const title = String(it?.title || '圣诞回忆').trim().slice(0, 60) || '圣诞回忆';
+        const img = parseImageDataUrl(String(it?.dataUrl || ''));
+        if (img && img.buffer.length > 0) {
+          const id = `p_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+          validItems.push({ id, title, mime: img.mime, buffer: img.buffer, createdAt: Date.now() });
+        }
+      }
+
+      if (validItems.length === 0) {
         return jsonResponse({ error: 'Invalid image data' }, 400);
       }
 
-      const id = `p_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-      await store.set(`img/${id}`, img.buffer, {
-        metadata: { mime: img.mime, title },
-      });
+      await Promise.all(
+        validItems.map((it) =>
+          store.set(`img/${it.id}`, it.buffer, {
+            metadata: { mime: it.mime, title: it.title },
+          })
+        )
+      );
 
       const manifest = await readManifest(store);
-      const record = {
-        id,
-        title,
-        mime: img.mime,
-        createdAt: Date.now(),
-      };
-      manifest.photos.push(record);
+      const createdPhotos = [];
+      for (const it of validItems) {
+        manifest.photos.push({
+          id: it.id,
+          title: it.title,
+          mime: it.mime,
+          createdAt: it.createdAt,
+        });
+        createdPhotos.push({
+          id: it.id,
+          title: it.title,
+          url: `./api/photos/${encodeURIComponent(it.id)}/image`,
+          createdAt: it.createdAt,
+        });
+      }
       manifest.version = (manifest.version || 1) + 1;
       await store.setJSON(MANIFEST_KEY, manifest);
 
       return jsonResponse(
         {
           version: manifest.version,
-          photo: {
-            id: record.id,
-            title: record.title,
-            url: `./api/photos/${encodeURIComponent(record.id)}/image`,
-            createdAt: record.createdAt,
-          },
+          photo: createdPhotos[0],
+          photos: createdPhotos,
         },
         201
       );

@@ -5,7 +5,7 @@ import { HandTracker, GESTURES } from './gestures/HandTracker.js';
 import { ChristmasMusic } from './audio/ChristmasMusic.js';
 import {
   fetchCloudPhotos,
-  uploadCloudPhoto,
+  uploadCloudPhotosBatch,
   deleteCloudPhoto,
   clearCloudPhotos,
 } from './storage/photoStore.js';
@@ -78,8 +78,9 @@ const btnViewerNext = document.getElementById('btn-viewer-next');
 
 const photoModal = document.getElementById('photo-modal');
 const photoGrid = document.getElementById('photo-grid');
+const uploadProgressEl = document.getElementById('upload-progress');
+const uploadBtnText = document.getElementById('upload-btn-text');
 const btnModalClose = document.getElementById('btn-modal-close');
-const btnModalAdd = document.getElementById('btn-modal-add');
 const btnModalSync = document.getElementById('btn-modal-sync');
 const btnModalClear = document.getElementById('btn-modal-clear');
 
@@ -511,61 +512,148 @@ function updatePhotoCount() {
   photoCountBadge.textContent = String(treeScene.getPhotos().length);
 }
 
-// 7. Photo Upload & Cloud Manager Modal
-function readImageAsDataUrl(file) {
+// 7. Photo Upload & Cloud Manager Modal (iOS Safari / WeChat / Android bulletproof!)
+function isLikelyImageFile(file) {
+  if (!file) return false;
+  if (file.type && file.type.startsWith('image/')) return true;
+  // Mobile WeChat / Android pickers frequently leave file.type empty ("") or generic
+  if (!file.type || file.type === 'application/octet-stream') return true;
+  return /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(file.name || '');
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function readRawDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 1280;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.onerror = reject;
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
 }
 
+async function readImageAsDataUrl(file) {
+  let objectUrl = null;
+  try {
+    let img;
+    if (typeof URL !== 'undefined' && URL.createObjectURL) {
+      objectUrl = URL.createObjectURL(file);
+      try {
+        img = await loadImageElement(objectUrl);
+      } catch {
+        const raw = await readRawDataUrl(file);
+        img = await loadImageElement(raw);
+      }
+    } else {
+      const raw = await readRawDataUrl(file);
+      img = await loadImageElement(raw);
+    }
+
+    const maxSide = 960;
+    const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function setUploadProgress(text) {
+  if (!text) {
+    uploadProgressEl.classList.add('hidden');
+    uploadProgressEl.textContent = '';
+    if (uploadBtnText) uploadBtnText.textContent = '+ 上传照片';
+    return;
+  }
+  uploadProgressEl.textContent = text;
+  uploadProgressEl.classList.remove('hidden');
+  if (uploadBtnText) uploadBtnText.textContent = '上传中...';
+}
+
 async function handleUploadedPhotos(files) {
-  const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
-  if (imageFiles.length === 0) return;
+  const imageFiles = Array.from(files || []).filter(isLikelyImageFile);
+  if (imageFiles.length === 0) {
+    showToast('未检测到图片文件，请重新选择');
+    return;
+  }
 
   isUploading = true;
-  showToast(`正在上传 ${imageFiles.length} 张照片到云端...`);
-
   let added = 0;
-  for (const file of imageFiles) {
+  let failed = 0;
+  let lastError = '';
+  const BATCH_SIZE = 5;
+
+  for (let start = 0; start < imageFiles.length; start += BATCH_SIZE) {
+    const slice = imageFiles.slice(start, start + BATCH_SIZE);
+    const endIdx = Math.min(start + BATCH_SIZE, imageFiles.length);
+    setUploadProgress(`正在压缩并上传第 ${start + 1}–${endIdx} / ${imageFiles.length} 张照片...`);
+
+    const prepared = [];
+    for (const file of slice) {
+      try {
+        const dataUrl = await readImageAsDataUrl(file);
+        const title = (file.name || '').replace(/\.[^.]+$/, '') || '圣诞回忆';
+        prepared.push({ title, dataUrl });
+      } catch (err) {
+        failed++;
+        lastError = err?.message || '图片读取失败';
+      }
+    }
+
+    if (prepared.length === 0) continue;
+
     try {
-      const dataUrl = await readImageAsDataUrl(file);
-      const title = file.name.replace(/\.[^.]+$/, '') || '圣诞回忆';
-      const { version, photo } = await uploadCloudPhoto({ title, dataUrl });
+      const { version, photos } = await uploadCloudPhotosBatch(prepared);
       syncedVersion = version;
-      await treeScene.addPhoto(photo);
-      added++;
-    } catch {
-      // Skip failed image
+      await Promise.all(photos.map((p) => treeScene.addPhoto(p)));
+      added += photos.length;
+      updatePhotoCount();
+      renderPhotoManagerGrid();
+    } catch (err) {
+      // Fallback: upload items one by one if batch payload was too large
+      for (const item of prepared) {
+        try {
+          const { version, photos } = await uploadCloudPhotosBatch([item]);
+          syncedVersion = version;
+          await Promise.all(photos.map((p) => treeScene.addPhoto(p)));
+          added += photos.length;
+          updatePhotoCount();
+        } catch (innerErr) {
+          failed++;
+          lastError = innerErr?.message || err?.message || '网络上传失败';
+        }
+      }
+      renderPhotoManagerGrid();
     }
   }
 
   isUploading = false;
+  setUploadProgress('');
   updatePhotoCount();
   renderPhotoManagerGrid();
 
   if (added > 0) {
     photoGrid.scrollTo({ top: photoGrid.scrollHeight, behavior: 'smooth' });
-    showToast(`已上传并云同步 ${added} 张照片（手机与电脑实时可见）`);
+    const msg =
+      failed > 0
+        ? `已上传 ${added} 张（${failed} 张跳过）`
+        : `✓ 已上传并云同步 ${added} 张照片（手机电脑实时可见）`;
+    showToast(msg);
   } else {
-    showToast('照片上传失败，请检查网络连接');
+    showToast(`照片上传失败（${lastError || '请检查网络或分批选择照片'}）`);
   }
 }
 
@@ -646,13 +734,13 @@ photoModal.addEventListener('click', (e) => {
   if (e.target === photoModal) photoModal.classList.add('hidden');
 });
 
-btnModalAdd.addEventListener('click', () => {
-  photoFileInput.value = '';
-  photoFileInput.click();
-});
-
 photoFileInput.addEventListener('change', (e) => {
-  if (e.target.files?.length) handleUploadedPhotos(e.target.files);
+  const selected = Array.from(e.target.files || []);
+  // Reset input AFTER capturing FileList so selecting the same photo again still fires 'change'
+  e.target.value = '';
+  if (selected.length > 0) {
+    handleUploadedPhotos(selected);
+  }
 });
 
 btnModalSync.addEventListener('click', () => {

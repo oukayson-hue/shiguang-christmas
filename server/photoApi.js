@@ -154,43 +154,56 @@ export async function handlePhotoApi(req, res) {
     return true;
   }
 
-  // 3) POST /api/photos — upload & persist a new photo across all devices
+  // 3) POST /api/photos — upload 1 photo OR a batch `{ items: [{ title, dataUrl }, ...] }`
   if (req.method === 'POST' && pathname === '/api/photos') {
     try {
       const rawBody = await readRequestBody(req);
       const parsed = JSON.parse(rawBody || '{}');
-      const title = String(parsed.title || '圣诞回忆').trim().slice(0, 60) || '圣诞回忆';
-      const img = parseImageDataUrl(String(parsed.dataUrl || ''));
-      if (!img || img.buffer.length === 0) {
+      const rawItems = Array.isArray(parsed.items)
+        ? parsed.items.slice(0, 12)
+        : [{ title: parsed.title, dataUrl: parsed.dataUrl }];
+
+      const dir = ensureStorageDir();
+      const manifest = readManifest();
+      const createdPhotos = [];
+
+      for (const it of rawItems) {
+        const title = String(it?.title || '圣诞回忆').trim().slice(0, 60) || '圣诞回忆';
+        const img = parseImageDataUrl(String(it?.dataUrl || ''));
+        if (!img || img.buffer.length === 0) continue;
+
+        const id = `p_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+        const filePath = path.join(dir, `${id}.${img.ext}`);
+        fs.writeFileSync(filePath, img.buffer);
+
+        const record = {
+          id,
+          title,
+          mime: img.mime,
+          ext: img.ext,
+          createdAt: Date.now(),
+        };
+        manifest.photos.push(record);
+        createdPhotos.push({
+          id: record.id,
+          title: record.title,
+          url: `./api/photos/${encodeURIComponent(record.id)}/image`,
+          createdAt: record.createdAt,
+        });
+      }
+
+      if (createdPhotos.length === 0) {
         sendJson(res, 400, { error: 'Invalid image data' });
         return true;
       }
 
-      const id = `p_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-      const dir = ensureStorageDir();
-      const filePath = path.join(dir, `${id}.${img.ext}`);
-      fs.writeFileSync(filePath, img.buffer);
-
-      const manifest = readManifest();
-      const record = {
-        id,
-        title,
-        mime: img.mime,
-        ext: img.ext,
-        createdAt: Date.now(),
-      };
-      manifest.photos.push(record);
       manifest.version = (manifest.version || 1) + 1;
       writeManifest(manifest);
 
       sendJson(res, 201, {
         version: manifest.version,
-        photo: {
-          id: record.id,
-          title: record.title,
-          url: `./api/photos/${encodeURIComponent(record.id)}/image`,
-          createdAt: record.createdAt,
-        },
+        photo: createdPhotos[0],
+        photos: createdPhotos,
       });
     } catch (err) {
       const status = err?.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;

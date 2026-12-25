@@ -18,22 +18,23 @@ export async function fetchCloudPhotos() {
   };
 }
 
-export async function uploadCloudPhoto({ title, dataUrl }) {
+export async function uploadCloudPhotosBatch(items) {
   const res = await fetch('./api/photos', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, dataUrl }),
+    body: JSON.stringify({ items }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
+  const list = data.photos || (data.photo ? [data.photo] : []);
   return {
     version: data.version,
-    photo: {
-      id: data.photo.id,
-      title: data.photo.title,
-      dataUrl: data.photo.url,
-      createdAt: data.photo.createdAt,
-    },
+    photos: list.map((p) => ({
+      id: p.id,
+      title: p.title,
+      dataUrl: p.url,
+      createdAt: p.createdAt,
+    })),
   };
 }
 

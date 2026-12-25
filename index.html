@@ -178,16 +178,21 @@
         <div class="modal-header">
           <div>
             <h2 class="modal-title">拾光云端回忆相册</h2>
-            <p class="modal-subtitle">上传或删除的照片会自动云端同步，电脑与手机实时共享</p>
+            <p class="modal-subtitle">上传与删除实时云同步 · 手机端建议每次选 10–20 张分批追加（不限总数）</p>
           </div>
           <button id="btn-modal-close" class="glass-pill icon-pill" type="button" aria-label="关闭">✕</button>
         </div>
+
+        <div id="upload-progress" class="upload-progress hidden"></div>
 
         <div id="photo-grid" class="photo-grid"></div>
 
         <div class="modal-footer">
           <div class="footer-left">
-            <button id="btn-modal-add" class="gold-cta-btn" type="button">+ 上传照片</button>
+            <label id="btn-modal-add" class="gold-cta-btn upload-label">
+              <span id="upload-btn-text">+ 上传照片</span>
+              <input id="photo-file-input" class="file-overlay-input" type="file" accept="image/*" multiple />
+            </label>
             <button id="btn-modal-sync" class="glass-pill compact-pill" type="button">↻ 立即同步</button>
           </div>
           <button id="btn-modal-clear" class="glass-pill compact-pill danger-pill" type="button">清空全部照片</button>
@@ -236,8 +241,7 @@
     <!-- Toast Notification -->
     <div id="toast" class="toast"></div>
 
-    <!-- Hidden File Inputs -->
-    <input id="photo-file-input" type="file" accept="image/*" multiple hidden />
+    <!-- Hidden Audio File Input -->
     <input id="audio-file-input" type="file" accept="audio/*" hidden />
 
     <script type="module" src="/src/main.js"></script>

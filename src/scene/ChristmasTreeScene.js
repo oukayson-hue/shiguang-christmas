@@ -1673,15 +1673,21 @@ export class ChristmasTreeScene {
     }
     this.snowPoints.geometry.attributes.position.needsUpdate = true;
 
-    // 8. Animate Spread-Out Circular Photo Orbs
+    // 8. Animate Spread-Out Circular Photo Orbs (scales gracefully even for 88–120+ photos!)
     const orbBaseScale =
       this.formation === FORMATIONS.CLOUD
-        ? 2.15
+        ? this.photos.length > 60
+          ? 1.85
+          : 2.15
         : this.formation === FORMATIONS.TREE
-          ? this.photos.length > 28
+          ? this.photos.length > 60
+            ? 0.94
+            : this.photos.length > 28
+              ? 1.18
+              : 1.45
+          : this.photos.length > 60
             ? 1.18
-            : 1.45
-          : 1.48;
+            : 1.48;
 
     const orbDamp = 1 - Math.exp(-5.0 * dt);
     for (const p of this.photos) {
