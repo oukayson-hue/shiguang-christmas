@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>拾光圣诞 — 3D 粒子手势与触屏交互圣诞树</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-DaVNGFxX.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DSUw3AkU.css">
+  </head>
+  <body>
+    <!-- Fullscreen 3D Canvas -->
+    <div id="canvas-container" aria-label="3D Interactive Christmas Tree"></div>
+
+    <!-- Opening Shimmer Loader -->
+    <div id="loader">
+      <div class="loader-star">✦</div>
+      <div class="loader-title">拾光圣诞</div>
+      <div class="loader-sub">A LITTLE CHRISTMAS MAGIC</div>
+    </div>
+
+    <!-- Virtual Precision Hand Cursor & Hover Tooltip -->
+    <div id="hand-cursor" class="hand-cursor hidden" aria-hidden="true">
+      <div class="cursor-ring"></div>
+      <div class="cursor-core"></div>
+    </div>
+    <div id="hover-tooltip" class="hover-tooltip hidden"></div>
+
+    <!-- Drag & Drop Upload Overlay (Desktop) -->
+    <div id="drop-overlay" class="hidden">
+      <div class="drop-frame">
+        <div class="drop-icon">✦</div>
+        <div class="drop-title">松开即可把照片化作星光照片球</div>
+        <div class="drop-sub">支持 JPG / PNG / WebP 多图上传</div>
+      </div>
+    </div>
+
+    <!-- Main UI Layer (Toggleable via 'H') -->
+    <div id="ui-layer">
+      <!-- Top Navigation Bar -->
+      <header class="top-bar">
+        <div class="brand-block">
+          <div class="brand-title"><span class="brand-star">✦</span> 拾光圣诞</div>
+          <div class="brand-en">A LITTLE CHRISTMAS MAGIC</div>
+        </div>
+
+        <div class="top-actions">
+          <!-- 4 Visual Theme Switcher -->
+          <div id="theme-switcher" class="theme-switcher" role="group" aria-label="切换圣诞树风格"></div>
+
+          <!-- Utility Buttons -->
+          <div class="util-group">
+            <div class="music-wrap">
+              <button id="btn-music" class="glass-pill" type="button" title="背景音乐 (M)">
+                <span class="pill-icon" id="music-icon">♫</span>
+                <span class="pill-text" id="music-label">音乐</span>
+              </button>
+              <div id="music-popover" class="popover-menu hidden">
+                <div class="popover-head">圣诞背景音乐</div>
+                <button id="btn-play-builtin" class="popover-row" type="button">
+                  <span>✦ 内置圣诞八音盒</span>
+                  <span id="builtin-status" class="row-badge"></span>
+                </button>
+                <button id="btn-upload-music" class="popover-row" type="button">
+                  <span>♫ 上传本地 MP3 / WAV</span>
+                </button>
+                <div id="music-now-playing" class="now-playing hidden"></div>
+              </div>
+            </div>
+
+            <button id="btn-photos" class="glass-pill" type="button" title="管理与添加照片">
+              <span class="pill-icon">◈</span>
+              <span class="pill-text">照片 <em id="photo-count-badge">38</em></span>
+            </button>
+
+            <button id="btn-gesture-toggle" class="glass-pill" type="button" title="开启 / 关闭摄像头手势">
+              <span class="pill-icon">✋</span>
+              <span class="pill-text" id="gesture-btn-text">手势</span>
+            </button>
+
+            <button id="btn-guide" class="glass-pill icon-pill" type="button" title="操作与手势指南">
+              ?
+            </button>
+
+            <button id="btn-fullscreen" class="glass-pill icon-pill desktop-only" type="button" title="全屏体验">
+              ⛶
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Live Gesture / Touch Feedback Pill -->
+      <div id="status-banner" class="status-banner hidden"></div>
+
+      <!-- Bottom Center Poetic Caption + 4-Formation Dock -->
+      <div class="bottom-dock-wrap">
+        <div class="formation-caption">
+          <div id="formation-en" class="caption-en">THE CHRISTMAS TREE</div>
+          <div id="formation-sub" class="caption-sub">让美好，慢慢聚拢</div>
+        </div>
+
+        <nav id="formation-dock" class="formation-dock" aria-label="切换形态"></nav>
+
+        <div id="interaction-hint" class="interaction-hint"></div>
+      </div>
+
+      <!-- Bottom-Right Webcam Hand-Tracking PiP (Desktop Default, Optional on Mobile) -->
+      <div id="webcam-panel" class="webcam-panel hidden">
+        <video id="webcam-video" autoplay playsinline muted></video>
+        <canvas id="webcam-canvas"></canvas>
+
+        <div id="webcam-badge" class="webcam-badge hidden">
+          <span class="badge-dot"></span>
+          <span id="webcam-gesture-text">手势待机</span>
+        </div>
+
+        <button id="btn-webcam-close" class="webcam-close" type="button" title="关闭手势">✕</button>
+
+        <div id="webcam-idle" class="webcam-idle">
+          <button id="btn-webcam-start" class="webcam-start-btn" type="button">
+            <span class="cam-spark">✦</span>
+            <span class="cam-title">开启精准手势控制</span>
+            <span class="cam-sub">指尖瞄准照片球 · 轻捏即打开</span>
+          </button>
+        </div>
+
+        <div id="webcam-msg" class="webcam-msg hidden"></div>
+      </div>
+    </div>
+
+    <!-- Ornate Golden Christmas Photo Frame Viewer Modal -->
+    <div id="photo-viewer" class="viewer-backdrop hidden" role="dialog" aria-modal="true">
+      <div id="viewer-card" class="ornate-frame">
+        <!-- Decorative Corner Flourishes -->
+        <div class="frame-corner tl" aria-hidden="true">✦</div>
+        <div class="frame-corner tr" aria-hidden="true">✦</div>
+        <div class="frame-corner bl" aria-hidden="true">✦</div>
+        <div class="frame-corner br" aria-hidden="true">✦</div>
+
+        <!-- Top Festive Ribbon Bow Accent -->
+        <div class="frame-bow" aria-hidden="true">🎀</div>
+
+        <!-- Circular Snowflake Close Button -->
+        <button id="btn-viewer-close" class="viewer-close-btn" type="button" aria-label="关闭">
+          ❄
+        </button>
+
+        <div class="viewer-img-stage">
+          <img id="viewer-img" src="" alt="圣诞回忆" />
+        </div>
+
+        <div class="viewer-plaque">
+          <div class="plaque-en">MERRY CHRISTMAS</div>
+          <div id="viewer-title" class="plaque-title">圣诞回忆</div>
+        </div>
+
+        <div class="viewer-nav">
+          <button id="btn-viewer-prev" class="glass-pill compact-pill" type="button">‹ 上一张</button>
+          <span id="viewer-counter" class="viewer-counter">1 / 38</span>
+          <button id="btn-viewer-next" class="glass-pill compact-pill" type="button">下一张 ›</button>
+        </div>
+        <div class="viewer-swipe-tip">左右滑动 / 挥手 / 方向键切换照片</div>
+      </div>
+    </div>
+
+    <!-- Photo Manager Modal -->
+    <div id="photo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title">拾光回忆相册</h2>
+            <p class="modal-subtitle">点选任意照片直接观赏，也可继续添加或管理照片球</p>
+          </div>
+          <button id="btn-modal-close" class="glass-pill icon-pill" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <div id="photo-grid" class="photo-grid"></div>
+
+        <div class="modal-footer">
+          <div class="footer-left">
+            <button id="btn-modal-add" class="gold-cta-btn" type="button">+ 添加更多照片</button>
+            <button id="btn-modal-reset" class="glass-pill compact-pill" type="button">恢复 38 张专属照片</button>
+          </div>
+          <button id="btn-modal-clear" class="glass-pill compact-pill danger-pill" type="button">清空追加照片</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Gesture & Touch Guide Modal -->
+    <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card guide-card">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title">交互操作指南</h2>
+            <p class="modal-subtitle">支持电脑摄像头精准手势、鼠标键盘，以及手机全触屏操作</p>
+          </div>
+          <button id="btn-guide-close" class="glass-pill icon-pill" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <div class="guide-body">
+          <div class="guide-section">
+            <div class="guide-section-title">✋ 摄像头精准手势（桌面端推荐）</div>
+            <ul class="guide-list">
+              <li><strong>指尖移动瞄准：</strong>屏幕上的星光光标会随指尖移动，靠近照片球时自动磁吸高亮并显示名称。</li>
+              <li><strong>👌 拇指+食指轻捏：</strong>瞬间精准打开当前光标锁定的那张照片。</li>
+              <li><strong>👋 赏图时左右轻挥：</strong>隔空翻看上一张 / 下一张回忆。</li>
+              <li><strong>☝️1指 / ✌️2指 / 🤟3指 / 🖖4指：</strong>一键切换「圣诞树 / 星光云 / 圣诞花环 / 爱心」。</li>
+              <li><strong>✊ 握拳 / 🖐️ 五指张开：</strong>聚拢圣诞树 / 炸裂成星光云并随手掌旋转。</li>
+              <li><strong>🙌 双手张开拉近/推远：</strong>双掌间距实时缩放星云视角。</li>
+            </ul>
+          </div>
+
+          <div class="guide-section">
+            <div class="guide-section-title">📱 手机端触屏 &amp; 🖱️ 鼠标快捷键</div>
+            <ul class="guide-list">
+              <li><strong>单指拖拽 / 鼠标拖拽：</strong>360° 丝滑旋转圣诞树与星光云。</li>
+              <li><strong>双指捏合 / 鼠标滚轮：</strong>自由放大缩小视角。</li>
+              <li><strong>点选照片球：</strong>自带磁吸判定，轻点即可打开华丽圣诞相框，相框内支持左右滑动翻页。</li>
+              <li><strong>双击空白星空：</strong>快速在「圣诞树」与「星光云」之间切换。</li>
+              <li><strong>键盘快捷键：</strong><code>1–4</code> 切换形态，<code>H</code> 隐藏界面，<code>M</code> 开关音乐。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast"></div>
+
+    <!-- Hidden File Inputs -->
+    <input id="photo-file-input" type="file" accept="image/*" multiple hidden />
+    <input id="audio-file-input" type="file" accept="audio/*" hidden />
+
+  </body>
+</html>
