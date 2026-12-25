@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .local-photos/
+.cache/
 .netlify/
 .DS_Store
 .env
