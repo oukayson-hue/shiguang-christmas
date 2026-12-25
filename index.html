@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Noto+Serif+SC:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Great+Vibes&family=Noto+Serif+SC:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -44,8 +44,29 @@
       </div>
     </div>
 
+    <!-- Opening Ceremony Overlay (Synced to 3D Warm-Gold Intro) -->
+    <div id="intro-overlay" class="intro-overlay hidden">
+      <div id="intro-title-card" class="intro-title-card" aria-hidden="true">
+        <div class="intro-star-glint">✦</div>
+        <div class="intro-script">Merry Christmas</div>
+        <div class="intro-dedication">拾光圣诞 · 致特别的你</div>
+      </div>
+
+      <div id="intro-code-card" class="intro-code-card">
+        <div class="intro-code-head">
+          <span class="code-dot red"></span>
+          <span class="code-dot gold"></span>
+          <span class="code-dot pine"></span>
+          <span class="code-filename">christmas.py</span>
+        </div>
+        <pre id="intro-code-lines" class="intro-code-body"></pre>
+      </div>
+
+      <button id="btn-intro-skip" class="intro-skip-btn" type="button">跳过开场 ›</button>
+    </div>
+
     <!-- Main UI Layer (Toggleable via 'H') -->
-    <div id="ui-layer">
+    <div id="ui-layer" class="intro-hidden">
       <!-- Top Navigation Bar -->
       <header class="top-bar">
         <div class="brand-block">
@@ -85,6 +106,10 @@
             <button id="btn-gesture-toggle" class="glass-pill" type="button" title="开启 / 关闭摄像头手势">
               <span class="pill-icon">✋</span>
               <span class="pill-text" id="gesture-btn-text">手势</span>
+            </button>
+
+            <button id="btn-replay-intro" class="glass-pill icon-pill" type="button" title="重播圣诞开场动画">
+              ✦
             </button>
 
             <button id="btn-guide" class="glass-pill icon-pill" type="button" title="操作与手势指南">

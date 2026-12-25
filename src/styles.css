@@ -155,15 +155,187 @@ body {
   inset: 0;
   z-index: 10;
   pointer-events: none;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.65s ease;
 }
 
-#ui-layer.ui-hidden {
+#ui-layer.ui-hidden,
+#ui-layer.intro-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+#ui-layer.ui-hidden *,
+#ui-layer.intro-hidden * {
+  pointer-events: none !important;
+}
+
+/* Warm-Gold Courtyard Opening Ceremony Overlay */
+.intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  transition: opacity 0.55s ease;
+}
+
+.intro-overlay.fading-out {
   opacity: 0;
 }
 
-#ui-layer.ui-hidden * {
-  pointer-events: none !important;
+.intro-title-card {
+  position: absolute;
+  top: 19%;
+  left: 50%;
+  transform: translate(-50%, 10px);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.7s ease, transform 0.8s ease;
+  width: min(90vw, 560px);
+}
+
+.intro-title-card.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.intro-title-card.exit {
+  opacity: 0;
+  transform: translate(-50%, -18px);
+}
+
+.intro-star-glint {
+  font-size: 20px;
+  color: var(--accent);
+  text-shadow: 0 0 18px var(--accent-glow), 0 0 32px rgba(255, 224, 146, 0.7);
+  margin-bottom: 4px;
+  animation: pulseStar 1.8s ease-in-out infinite;
+}
+
+.intro-script {
+  font-family: "Great Vibes", "Snell Roundhand", "Brush Script MT", "Cinzel", Georgia, serif;
+  font-size: clamp(44px, 7.6vw, 76px);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: 0.03em;
+  background: linear-gradient(180deg, #fffaf0 0%, #ffe6a8 52%, #e6b85c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 22px rgba(255, 214, 122, 0.45));
+}
+
+.intro-dedication {
+  margin-top: 8px;
+  font-family: "Noto Serif SC", "Songti SC", Georgia, serif;
+  font-size: clamp(13px, 2vw, 16px);
+  letter-spacing: 0.28em;
+  color: rgba(255, 241, 212, 0.88);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.75);
+}
+
+.intro-code-card {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  left: 18px;
+  width: min(290px, 72vw);
+  border-radius: 12px;
+  background: rgba(16, 11, 8, 0.56);
+  border: 1px solid rgba(255, 226, 162, 0.26);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 240, 200, 0.1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.intro-code-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.intro-code-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-bottom: 1px solid rgba(255, 226, 162, 0.14);
+  background: rgba(255, 228, 170, 0.05);
+}
+
+.code-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.code-dot.red { background: #d14852; }
+.code-dot.gold { background: #f2cf72; }
+.code-dot.pine { background: #5da672; }
+
+.code-filename {
+  margin-left: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 234, 188, 0.74);
+}
+
+.intro-code-body {
+  padding: 9px 12px 11px;
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.62;
+  color: #f7ead1;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-height: 28px;
+}
+
+.intro-code-body .c-comment { color: rgba(226, 204, 162, 0.58); font-style: italic; }
+.intro-code-body .c-kw { color: #f6b36b; }
+.intro-code-body .c-fn { color: #ffe299; }
+.intro-code-body .c-str { color: #e89b8a; }
+.intro-code-body .c-caret {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: blinkCaret 0.75s step-end infinite;
+}
+
+@keyframes blinkCaret {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+.intro-skip-btn {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  right: 18px;
+  pointer-events: auto;
+  appearance: none;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 232, 175, 0.34);
+  background: rgba(14, 10, 8, 0.56);
+  color: #fff3d6;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: all 0.22s ease;
+}
+
+.intro-skip-btn:hover {
+  border-color: rgba(255, 240, 196, 0.78);
+  background: rgba(28, 20, 14, 0.78);
 }
 
 /* Top Bar */
@@ -1159,12 +1331,12 @@ body {
 
   .theme-switcher {
     padding: 3px 4px;
-    gap: 3px;
+    gap: 2px;
     flex-shrink: 0;
   }
 
   .theme-chip {
-    padding: 3px 4px;
+    padding: 3px 3px;
     font-size: 11px;
   }
 
@@ -1173,23 +1345,25 @@ body {
   }
 
   .theme-dot {
-    width: 13px;
-    height: 13px;
+    width: 11px;
+    height: 11px;
   }
 
   .util-group {
-    gap: 5px;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .glass-pill {
-    height: 30px;
-    padding: 0 8px;
-    font-size: 11px;
+    height: 28px;
+    padding: 0 7px;
+    font-size: 10.5px;
     gap: 3px;
+    white-space: nowrap;
   }
 
   .icon-pill {
-    width: 30px;
+    width: 28px;
     padding: 0;
   }
 
@@ -1253,5 +1427,29 @@ body {
 
   .photo-thumb-box {
     height: 196px;
+  }
+
+  .intro-title-card {
+    top: 17%;
+  }
+
+  .intro-code-card {
+    top: max(12px, env(safe-area-inset-top));
+    left: 12px;
+    width: min(232px, 64vw);
+  }
+
+  .intro-code-body {
+    padding: 7px 10px 9px;
+    font-size: 10px;
+    line-height: 1.54;
+  }
+
+  .intro-skip-btn {
+    top: max(12px, env(safe-area-inset-top));
+    right: 12px;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 11px;
   }
 }

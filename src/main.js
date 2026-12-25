@@ -55,7 +55,14 @@ const photoCountBadge = document.getElementById('photo-count-badge');
 const btnGestureToggle = document.getElementById('btn-gesture-toggle');
 const gestureBtnText = document.getElementById('gesture-btn-text');
 const btnGuide = document.getElementById('btn-guide');
+const btnReplayIntro = document.getElementById('btn-replay-intro');
 const btnFullscreen = document.getElementById('btn-fullscreen');
+
+const introOverlay = document.getElementById('intro-overlay');
+const introTitleCard = document.getElementById('intro-title-card');
+const introCodeCard = document.getElementById('intro-code-card');
+const introCodeLines = document.getElementById('intro-code-lines');
+const btnIntroSkip = document.getElementById('btn-intro-skip');
 
 const webcamPanel = document.getElementById('webcam-panel');
 const webcamVideo = document.getElementById('webcam-video');
@@ -107,6 +114,79 @@ interactionHintEl.textContent = isTouchDevice
   ? '单指旋转 · 双指缩放 · 轻点照片球观赏 · 双击星空切换形态'
   : '拖拽旋转 · 滚轮缩放 · 点击或隔空捏合打开照片球 · 按 H 隐藏界面';
 
+// Opening Ceremony Code Whisper Script (Synced with ChristmasIntro.js beats)
+let introCodeScript = [];
+let lastCodeRenderKey = '';
+
+function buildIntroCodeScript(theme) {
+  const themeName = theme?.name || '暖金圣诞庭院';
+  return [
+    { start: 2.05, dur: 0.42, raw: '# 拾光圣诞 · Christmas Eve' },
+    { start: 2.42, dur: 0.55, raw: `tree = Pine(theme="${themeName}")` },
+    { start: 2.95, dur: 0.42, raw: 'light = gift.open()' },
+    { start: 3.45, dur: 0.48, raw: 'await light.spiral()' },
+    { start: 5.3, dur: 0.46, raw: 'dust = light.scatter()' },
+    { start: 6.32, dur: 0.44, raw: 'tree.form_from(dust)' },
+    { start: 6.86, dur: 0.42, raw: 'tree.top = star(dust)' },
+  ];
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function highlightPythonLine(line) {
+  if (line.trim().startsWith('#')) {
+    return `<span class="c-comment">${escapeHtml(line)}</span>`;
+  }
+  // Single-pass tokenizer so generated <span class="..."> attributes are never re-matched
+  return line.replace(
+    /("[^"]*"?|\bawait\b|\b(?:Pine|open|spiral|scatter|form_from|star)(?=\()|[&<>])/g,
+    (tok) => {
+      if (tok === '&' || tok === '<' || tok === '>') return escapeHtml(tok);
+      if (tok.startsWith('"')) return `<span class="c-str">${escapeHtml(tok)}</span>`;
+      if (tok === 'await') return '<span class="c-kw">await</span>';
+      return `<span class="c-fn">${escapeHtml(tok)}</span>`;
+    }
+  );
+}
+
+function updateIntroOverlay(t, duration, theme) {
+  if (!introOverlay) return;
+
+  // Title Card ("Merry Christmas / 拾光圣诞 · 致特别的你"): 0.12s – 2.2s
+  const showTitle = t >= 0.12 && t < 2.2;
+  const exitTitle = t >= 2.2;
+  introTitleCard.classList.toggle('visible', showTitle);
+  introTitleCard.classList.toggle('exit', exitTitle);
+
+  // Code Whisper Card: 1.95s – 7.45s
+  const showCode = t >= 1.95 && t < 7.45;
+  introCodeCard.classList.toggle('visible', showCode);
+
+  if (showCode) {
+    if (introCodeScript.length === 0) {
+      introCodeScript = buildIntroCodeScript(theme);
+    }
+    const visibleLines = [];
+    for (const item of introCodeScript) {
+      if (t < item.start) break;
+      const frac = Math.min(1, (t - item.start) / item.dur);
+      const charCount = Math.max(1, Math.ceil(item.raw.length * frac));
+      visibleLines.push(item.raw.slice(0, charCount));
+    }
+    const renderKey = visibleLines.join('\n');
+    if (renderKey !== lastCodeRenderKey) {
+      lastCodeRenderKey = renderKey;
+      const html = visibleLines.map(highlightPythonLine).join('\n');
+      introCodeLines.innerHTML = `${html}<span class="c-caret"></span>`;
+    }
+  }
+
+  // Gentle fade-out of entire overlay right before UI reveals
+  introOverlay.classList.toggle('fading-out', t >= duration - 0.5);
+}
+
 // 1. Initialize 3D Scene
 const treeScene = new ChristmasTreeScene(canvasContainer, {
   onFormationChange: (formation) => {
@@ -126,6 +206,35 @@ const treeScene = new ChristmasTreeScene(canvasContainer, {
       hoverTooltipEl.classList.add('hidden');
     }
   },
+  onIntroStart: (theme) => {
+    introCodeScript = buildIntroCodeScript(theme);
+    lastCodeRenderKey = '';
+    introCodeLines.innerHTML = '';
+    introTitleCard.classList.remove('visible', 'exit');
+    introCodeCard.classList.remove('visible');
+    introOverlay.classList.remove('hidden', 'fading-out');
+    uiLayer.classList.add('intro-hidden');
+  },
+  onIntroProgress: (t, duration, theme) => {
+    updateIntroOverlay(t, duration, theme);
+  },
+  onIntroComplete: () => {
+    introOverlay.classList.add('hidden');
+    introOverlay.classList.remove('fading-out');
+    uiLayer.classList.remove('intro-hidden');
+  },
+});
+
+btnIntroSkip?.addEventListener('click', () => {
+  treeScene.skipIntro();
+});
+
+btnReplayIntro?.addEventListener('click', () => {
+  musicPopover.classList.add('hidden');
+  photoModal.classList.add('hidden');
+  guideModal.classList.add('hidden');
+  if (isViewerOpen()) closeViewer();
+  treeScene.playIntro();
 });
 
 // 2. Render Theme Switcher & 4-Formation Dock
@@ -460,10 +569,14 @@ async function syncPhotosFromCloud({ manual = false } = {}) {
       }
     }
 
-    // Add photos uploaded from another device
+    // Add photos uploaded from another device in gentle batches so mobile opening animation stays silky smooth
     const toAdd = remotePhotos.filter((p) => !currentIds.has(p.id));
     if (toAdd.length > 0) {
-      await Promise.all(toAdd.map((p) => treeScene.addPhoto(p)));
+      const LOAD_CONCURRENCY = isTouchDevice ? 8 : 14;
+      for (let i = 0; i < toAdd.length; i += LOAD_CONCURRENCY) {
+        await Promise.all(toAdd.slice(i, i + LOAD_CONCURRENCY).map((p) => treeScene.addPhoto(p)));
+        updatePhotoCount();
+      }
       changed = true;
     }
 
@@ -490,10 +603,13 @@ async function syncPhotosFromCloud({ manual = false } = {}) {
 }
 
 async function initCloudAlbum() {
-  await syncPhotosFromCloud();
+  // Start the warm-gold opening ceremony immediately while cloud photos sync quietly in parallel!
+  treeScene.playIntro();
   setTimeout(() => {
     loader.classList.add('fade-out');
-  }, 300);
+  }, 180);
+
+  syncPhotosFromCloud();
 
   // Automatic real-time background sync every 5 seconds & on tab focus
   setInterval(() => {

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FORMATIONS, THEMES } from './themes.js';
+import { ChristmasIntro } from './ChristmasIntro.js';
 import {
   createCitySkylineTexture,
   createSoftBokehTexture,
@@ -164,8 +165,32 @@ export class ChristmasTreeScene {
 
     this.applyTheme(this.themeId, true);
 
+    this.intro = new ChristmasIntro(this, {
+      onStart: () => this.callbacks.onIntroStart?.(this.theme),
+      onProgress: (t, duration) => this.callbacks.onIntroProgress?.(t, duration, this.theme),
+      onComplete: () => this.callbacks.onIntroComplete?.(),
+    });
+
     this.rafId = null;
     this.start();
+  }
+
+  playIntro() {
+    this.formation = FORMATIONS.TREE;
+    this.callbacks.onFormationChange?.(FORMATIONS.TREE);
+    this.targetRotY = 0;
+    this.currentRotY = 0;
+    this.targetRotX = 0.04;
+    this.currentRotX = 0.04;
+    this.traditionalTreeGroup.scale.setScalar(0.001);
+    this.traditionalTreeGroup.visible = false;
+    this.topperGroup.scale.setScalar(0.001);
+    this.groundGroup.scale.setScalar(0.001);
+    this.intro.start();
+  }
+
+  skipIntro() {
+    this.intro.skip();
   }
 
   computeDefaultCameraZ(width, height) {
@@ -1209,6 +1234,7 @@ export class ChristmasTreeScene {
     this.ringInner.material.color.setHex(theme.groundRingColor);
     this.ringOuter.material.color.setHex(theme.groundRingColor);
     this.reflMat.color.setHex(theme.groundRingColor);
+    this.intro?.applyTheme(theme);
 
     const { count, roles, targetColors, colors, geo } = this.mainParticles;
     const isHeart = this.formation === FORMATIONS.HEART;
@@ -1493,6 +1519,7 @@ export class ChristmasTreeScene {
       const pr = Math.min(window.devicePixelRatio, this.isMobile ? 1.75 : 2);
       this.mainParticles.mat.uniforms.uPixelRatio.value = pr;
       this.sparkleData.mat.uniforms.uPixelRatio.value = pr;
+      this.intro?.onResize(pr);
     };
     window.addEventListener('resize', this.onResize);
 
@@ -1609,6 +1636,10 @@ export class ChristmasTreeScene {
     this.elapsed += dt;
     const t = this.elapsed;
 
+    // 0. Advance Opening Ceremony Choreography (if active)
+    const introState = this.intro.update(dt);
+    this.scene.backgroundIntensity = introState.bgIntensity;
+
     // 1. Rotation & Zoom
     if (this.handSteering) {
       const hDamp = 1 - Math.exp(-4.2 * dt);
@@ -1639,7 +1670,7 @@ export class ChristmasTreeScene {
 
     this.camera.position.z = THREE.MathUtils.lerp(
       this.camera.position.z,
-      this.targetCameraZ,
+      this.targetCameraZ * introState.cameraZMult,
       1 - Math.exp(-5.5 * dt)
     );
 
@@ -1647,12 +1678,16 @@ export class ChristmasTreeScene {
     const colorDamp = 1 - Math.exp(-4.2 * dt);
 
     // 2. Smoothly reveal/hide Traditional 3D Pine Tree body & ornaments in TREE mode
-    const treeBodyTarget = this.formation === FORMATIONS.TREE ? 1.0 : 0.001;
-    const nextTreeS = THREE.MathUtils.lerp(
-      this.traditionalTreeGroup.scale.x,
-      treeBodyTarget,
-      1 - Math.exp(-5.2 * dt)
-    );
+    const treeBodyTarget =
+      this.formation === FORMATIONS.TREE ? Math.max(0.001, introState.treeReveal) : 0.001;
+    const nextTreeS =
+      introState.active && introState.treeReveal <= 0.01
+        ? 0.001
+        : THREE.MathUtils.lerp(
+            this.traditionalTreeGroup.scale.x,
+            treeBodyTarget,
+            1 - Math.exp(-(introState.active ? 9.5 : 5.2) * dt)
+          );
     this.traditionalTreeGroup.scale.setScalar(Math.max(0.001, nextTreeS));
     this.traditionalTreeGroup.visible = nextTreeS > 0.015;
 
@@ -1677,11 +1712,11 @@ export class ChristmasTreeScene {
     mp.geo.attributes.aColor.needsUpdate = true;
     mp.mat.uniforms.uTime.value = t;
     // Slightly softer stardust opacity in TREE mode so the lush traditional pine foliage shines clearly!
-    const targetDustOpacity = this.formation === FORMATIONS.TREE ? 0.56 : 0.94;
+    const targetDustOpacity = (this.formation === FORMATIONS.TREE ? 0.56 : 0.94) * introState.dustReveal;
     mp.mat.uniforms.uOpacity.value = THREE.MathUtils.lerp(
       mp.mat.uniforms.uOpacity.value,
       targetDustOpacity,
-      1 - Math.exp(-4 * dt)
+      1 - Math.exp(-(introState.active ? 10 : 4) * dt)
     );
 
     // 4. Morph Twinkling 4-Point Star Sparkles
@@ -1700,22 +1735,35 @@ export class ChristmasTreeScene {
     sd.geo.attributes.position.needsUpdate = true;
     sd.geo.attributes.aColor.needsUpdate = true;
     sd.mat.uniforms.uTime.value = t * 1.15;
+    sd.mat.uniforms.uOpacity.value = 0.9 * introState.dustReveal;
 
     // 5. Animate Topper Star, Wreath Bow & Ground Rings
-    const starScaleTarget = this.formation === FORMATIONS.TREE ? 1.0 : 0.001;
-    const nextStarS = THREE.MathUtils.lerp(this.topperGroup.scale.x, starScaleTarget, 1 - Math.exp(-5 * dt));
+    const starScaleTarget =
+      this.formation === FORMATIONS.TREE ? Math.max(0.001, introState.starReveal) : 0.001;
+    const nextStarS =
+      introState.active && introState.starReveal <= 0.01
+        ? 0.001
+        : THREE.MathUtils.lerp(
+            this.topperGroup.scale.x,
+            starScaleTarget,
+            1 - Math.exp(-(introState.active ? 10 : 5) * dt)
+          );
     this.topperGroup.scale.setScalar(Math.max(0.001, nextStarS));
+    this.topperGroup.visible = nextStarS > 0.015;
     this.topperMesh.rotation.y = t * 0.85;
-    this.topperHalo.material.opacity = 0.65 + Math.sin(t * 2.8) * 0.2;
+    this.topperHalo.material.opacity = (0.65 + Math.sin(t * 2.8) * 0.2) * Math.min(1, introState.starReveal);
 
     const bowScaleTarget = this.formation === FORMATIONS.WREATH ? 1.0 : 0.001;
     const nextBowS = THREE.MathUtils.lerp(this.wreathBowGroup.scale.x, bowScaleTarget, 1 - Math.exp(-5 * dt));
     this.wreathBowGroup.scale.setScalar(Math.max(0.001, nextBowS));
 
     const groundTarget =
-      this.formation === FORMATIONS.TREE || this.formation === FORMATIONS.HEART ? 1.0 : 0.001;
+      (this.formation === FORMATIONS.TREE || this.formation === FORMATIONS.HEART)
+        ? Math.max(0.001, introState.treeReveal)
+        : 0.001;
     const nextGroundS = THREE.MathUtils.lerp(this.groundGroup.scale.x, groundTarget, 1 - Math.exp(-4 * dt));
     this.groundGroup.scale.setScalar(Math.max(0.001, nextGroundS));
+    this.groundGroup.visible = nextGroundS > 0.015;
     this.ringInner.rotation.y = t * 0.14;
     this.ringOuter.rotation.y = -t * 0.09;
 
@@ -1726,7 +1774,7 @@ export class ChristmasTreeScene {
         it.curPos.lerp(it.targets[this.formation], morphDamp);
         this.dummy.position.copy(it.curPos);
         this.dummy.position.y += Math.sin(t * 1.2 + it.phase) * 0.06;
-        let s = it.scale * (this.formation === FORMATIONS.CLOUD ? 0.72 : 1.0);
+        let s = it.scale * (this.formation === FORMATIONS.CLOUD ? 0.72 : 1.0) * introState.treeReveal;
         if (it.twinkle) {
           s *= 0.72 + 0.4 * Math.sin(t * 3.1 + it.phase);
         }
@@ -1749,7 +1797,7 @@ export class ChristmasTreeScene {
 
     // 8. Animate Spread-Out Circular Photo Orbs (scales gracefully even for 88–120+ photos!)
     const orbBaseScale =
-      this.formation === FORMATIONS.CLOUD
+      (this.formation === FORMATIONS.CLOUD
         ? this.photos.length > 60
           ? 1.85
           : 2.15
@@ -1761,7 +1809,7 @@ export class ChristmasTreeScene {
               : 1.45
           : this.photos.length > 60
             ? 1.18
-            : 1.48;
+            : 1.48) * introState.photoReveal;
 
     const orbDamp = 1 - Math.exp(-5.0 * dt);
     for (const p of this.photos) {
@@ -1769,12 +1817,16 @@ export class ChristmasTreeScene {
       p.curPos.lerp(targetPos, orbDamp);
       const bob = Math.sin(t * 1.1 + p.phase) * 0.14;
 
-      const isHovered = p.id === this.hoveredPhotoId;
+      const isHovered = !introState.active && p.id === this.hoveredPhotoId;
       const desiredScale = isHovered ? orbBaseScale * 1.56 : orbBaseScale;
-      p.curScale = THREE.MathUtils.lerp(p.curScale, desiredScale, 1 - Math.exp(-10 * dt));
+      p.curScale =
+        introState.active && introState.photoReveal <= 0.01
+          ? 0.001
+          : THREE.MathUtils.lerp(p.curScale, desiredScale, 1 - Math.exp(-10 * dt));
 
+      p.sprite.visible = p.curScale > 0.025;
       p.sprite.position.set(p.curPos.x, p.curPos.y + bob, p.curPos.z);
-      p.sprite.scale.setScalar(p.curScale);
+      p.sprite.scale.setScalar(Math.max(0.001, p.curScale));
 
       const ringOpacityTarget = isHovered ? 0.96 : 0.0;
       p.ringSprite.material.opacity = THREE.MathUtils.lerp(
