@@ -169,16 +169,16 @@ export class ChristmasTreeScene {
 
   computeDefaultCameraZ(width, height) {
     const aspect = width / Math.max(1, height);
-    if (aspect < 0.65) return 63;
-    if (aspect < 0.9) return 55;
+    if (aspect < 0.65) return 65;
+    if (aspect < 0.9) return 56;
     if (aspect < 1.2) return 49;
     return 46;
   }
 
   computeResponsiveGroupY(width, height) {
     const aspect = width / Math.max(1, height);
-    if (aspect < 0.72) return -0.65;
-    if (aspect < 1.0) return 0.1;
+    if (aspect < 0.72) return 0.55;
+    if (aspect < 1.0) return 0.45;
     return 0.55;
   }
 
@@ -281,19 +281,31 @@ export class ChristmasTreeScene {
     this.bgTextures = {};
     this.activeBgTexture = null;
 
-    // Preload all 4 photorealistic city plaza backdrops smoothly
-    for (const [id, theme] of Object.entries(THEMES)) {
-      if (!theme.bgImage) continue;
-      this.bgLoader.load(theme.bgImage, (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        this.bgTextures[id] = tex;
-        if (this.themeId === id) {
-          this.setSceneBackgroundTexture(tex);
-        }
-      });
+    // Load active default backdrop FIRST at top bandwidth priority for instant mobile display
+    this.loadThemeBackground(this.themeId, () => {
+      // Gently warm-cache remaining 3 backdrops afterwards
+      for (const id of Object.keys(THEMES)) {
+        if (id !== this.themeId) this.loadThemeBackground(id);
+      }
+    });
+  }
+
+  loadThemeBackground(id, onLoaded) {
+    const theme = THEMES[id];
+    if (!theme?.bgImage || this.bgTextures[id]) {
+      onLoaded?.();
+      return;
     }
+    this.bgLoader.load(theme.bgImage, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      this.bgTextures[id] = tex;
+      if (this.themeId === id) {
+        this.setSceneBackgroundTexture(tex);
+      }
+      onLoaded?.();
+    });
   }
 
   setSceneBackgroundTexture(tex) {
@@ -1095,6 +1107,7 @@ export class ChristmasTreeScene {
       this.setSceneBackgroundTexture(this.bgTextures[themeId]);
     } else {
       this.scene.background = new THREE.Color(theme.skyTop);
+      this.loadThemeBackground(themeId);
     }
     this.scene.fog.color.setHex(theme.fogColor);
 

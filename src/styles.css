@@ -1169,9 +1169,9 @@ body {
   }
 
   .bottom-dock-wrap {
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: max(58px, calc(env(safe-area-inset-bottom) + 54px));
     width: min(95vw, 420px);
-    gap: 6px;
+    gap: 5px;
   }
 
   .caption-en {
@@ -1179,12 +1179,12 @@ body {
   }
 
   .caption-sub {
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .dock-btn {
-    padding: 7px 4px;
-    min-height: 44px;
+    padding: 6px 4px;
+    min-height: 42px;
   }
 
   .dock-name {
@@ -1192,12 +1192,12 @@ body {
   }
 
   .interaction-hint {
-    font-size: 10.5px;
+    display: none;
   }
 
   .webcam-panel {
     right: 12px;
-    bottom: 138px;
+    bottom: 186px;
     width: 132px;
     height: 100px;
   }
