@@ -214,7 +214,111 @@ export function createSnowflakeTexture() {
 }
 
 /**
- * Procedural pine-needle frond texture with soft snow-frosted tips for traditional 3D foliage.
+ * Paints a high-resolution, botanically realistic feathery Norway Spruce pine branch bough
+ * with true alpha transparency between individual pine needles (used on arched 3D branch cards).
+ * Painted in neutral-to-rich luminance so Three.js material color tinting adapts cleanly across themes.
+ */
+export function createRealisticPineBranchTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+
+  let seed = 7919;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Helper to draw a realistic woody pine shoot densely covered in hundreds of feathered needles
+  const drawPineShoot = (x0, y0, x1, y1, needleLen, needleCount, thickness) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const baseAngle = Math.atan2(dy, dx);
+
+    // 1) Back-layer dark shadow needles (adds rich real-world evergreen volume)
+    for (let i = 0; i < needleCount; i++) {
+      const t = Math.pow(i / needleCount, 0.92);
+      const bx = x0 + dx * t + (rand() - 0.5) * 4;
+      const by = y0 + dy * t + (rand() - 0.5) * 4;
+      const side = i % 2 === 0 ? 1 : -1;
+      // Needles fan wider near base, taper sharper at shoot tip
+      const taper = 0.42 + 0.68 * Math.sin(Math.min(1, t * 1.05) * Math.PI * 0.85);
+      const spread = (0.48 + rand() * 0.42) * (1 - t * 0.25);
+      const a = baseAngle + side * spread + (rand() - 0.5) * 0.14;
+      const len = needleLen * taper * (0.72 + rand() * 0.44);
+
+      const shade = 75 + Math.floor(rand() * 48);
+      ctx.strokeStyle = `rgba(${Math.floor(shade * 0.78)}, ${shade}, ${Math.floor(shade * 0.82)}, 0.96)`;
+      ctx.lineWidth = thickness * (0.85 + rand() * 0.45);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a) * len, by + Math.sin(a) * len);
+      ctx.stroke();
+    }
+
+    // 2) Woody brown central twig stem
+    ctx.strokeStyle = 'rgba(72, 48, 30, 0.92)';
+    ctx.lineWidth = Math.max(2.5, thickness * 1.9);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // 3) Mid & front-layer sunlit needles catching warm light (gives feathery 3D texture!)
+    for (let i = 0; i < Math.floor(needleCount * 0.85); i++) {
+      const t = rand();
+      const bx = x0 + dx * t + (rand() - 0.5) * 3;
+      const by = y0 + dy * t + (rand() - 0.5) * 3;
+      const side = rand() > 0.5 ? 1 : -1;
+      const taper = 0.38 + 0.72 * Math.sin(Math.min(1, t * 1.05) * Math.PI * 0.88);
+      const spread = (0.35 + rand() * 0.5) * (1 - t * 0.22);
+      const a = baseAngle + side * spread + (rand() - 0.5) * 0.16;
+      const len = needleLen * taper * (0.68 + rand() * 0.48);
+
+      const isTipGlow = t > 0.72 && rand() > 0.45;
+      const val = isTipGlow ? 195 + Math.floor(rand() * 45) : 130 + Math.floor(rand() * 58);
+      ctx.strokeStyle = isTipGlow
+        ? `rgba(${Math.floor(val * 0.92)}, ${val}, ${Math.floor(val * 0.92)}, 0.95)`
+        : `rgba(${Math.floor(val * 0.84)}, ${val}, ${Math.floor(val * 0.86)}, 0.95)`;
+      ctx.lineWidth = thickness * (0.72 + rand() * 0.38);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + Math.cos(a) * len, by + Math.sin(a) * len);
+      ctx.stroke();
+    }
+  };
+
+  // Multi-branched realistic Norway Spruce bough spray (stem at bottom center y=492 -> fans upward to y=28)
+  const cx = size * 0.5;
+  // Wide lower side shoots
+  drawPineShoot(cx, 448, 86, 315, 58, 95, 2.3);
+  drawPineShoot(cx, 448, size - 86, 315, 58, 95, 2.3);
+  // Secondary lower-mid fan shoots
+  drawPineShoot(cx, 376, 62, 210, 56, 95, 2.2);
+  drawPineShoot(cx, 376, size - 62, 210, 56, 95, 2.2);
+  // Mid-upper shoots
+  drawPineShoot(cx, 290, 96, 128, 52, 85, 2.1);
+  drawPineShoot(cx, 290, size - 96, 128, 52, 85, 2.1);
+  // Upper crown fork shoots
+  drawPineShoot(cx, 200, 152, 74, 44, 70, 2.0);
+  drawPineShoot(cx, 200, size - 152, 74, 44, 70, 2.0);
+  // Lush central leader shoot
+  drawPineShoot(cx, 490, cx, 32, 62, 165, 2.4);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/**
+ * Procedural pine-needle frond texture with soft snow-frosted tips for inner shadow core.
  */
 export function createPineNeedleTexture() {
   const size = 256;

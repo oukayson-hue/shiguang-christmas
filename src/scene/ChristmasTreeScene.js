@@ -8,6 +8,7 @@ import {
   createCitySkylineTexture,
   createSoftBokehTexture,
   createSnowflakeTexture,
+  createRealisticPineBranchTexture,
   createPineNeedleTexture,
   createCandyCaneTexture,
   createFourPointStarTexture,
@@ -227,6 +228,7 @@ export class ChristmasTreeScene {
 
     this.bokehTex = createSoftBokehTexture();
     this.snowTex = createSnowflakeTexture();
+    this.pineBranchTex = createRealisticPineBranchTexture();
     this.pineTex = createPineNeedleTexture();
     this.candyTex = createCandyCaneTexture();
     this.star4Tex = createFourPointStarTexture();
@@ -372,100 +374,172 @@ export class ChristmasTreeScene {
     skirtMesh.position.y = -TREE_HALF_H + 0.4;
     this.traditionalTreeGroup.add(skirtMesh);
 
-    // 2. Eight Overlapping Deep Velvety Pine Bough Tiers (rich dark evergreen spruce!)
+    // 2. Deep Shadow Inner Core Cone (hidden inside the dense branches so no light leaks through trunk!)
     this.pineTierMatDark = new THREE.MeshStandardMaterial({
       color: this.theme.foliageBase,
       map: this.pineTex,
-      roughness: 0.86,
-      metalness: 0.04,
+      roughness: 0.94,
+      metalness: 0.02,
     });
-    this.pineTierMatMid = new THREE.MeshStandardMaterial({
-      color: this.theme.foliageMid,
-      map: this.pineTex,
-      roughness: 0.82,
-      metalness: 0.05,
-    });
+    const innerCoreGeo = new THREE.ConeGeometry(TREE_MAX_R * 0.62, TREE_HEIGHT * 0.9, 18, 1);
+    const innerCore = new THREE.Mesh(innerCoreGeo, this.pineTierMatDark);
+    innerCore.position.y = 0.2;
+    this.traditionalTreeGroup.add(innerCore);
 
-    const tierConfigs = [
-      { y: -7.9, r: 8.5, h: 4.9, lobes: 16, mat: this.pineTierMatDark },
-      { y: -5.2, r: 7.5, h: 4.7, lobes: 15, mat: this.pineTierMatMid },
-      { y: -2.4, r: 6.5, h: 4.5, lobes: 14, mat: this.pineTierMatDark },
-      { y: 0.4, r: 5.4, h: 4.3, lobes: 13, mat: this.pineTierMatMid },
-      { y: 3.1, r: 4.3, h: 4.1, lobes: 12, mat: this.pineTierMatDark },
-      { y: 5.8, r: 3.2, h: 3.9, lobes: 10, mat: this.pineTierMatMid },
-      { y: 8.4, r: 2.1, h: 3.6, lobes: 8, mat: this.pineTierMatDark },
-      { y: 10.4, r: 1.15, h: 2.8, lobes: 7, mat: this.pineTierMatMid },
-    ];
-
-    this.pineTiers = tierConfigs;
-
-    for (let idx = 0; idx < tierConfigs.length; idx++) {
-      const cfg = tierConfigs[idx];
-      const coneGeo = new THREE.ConeGeometry(cfg.r, cfg.h, cfg.lobes * 4, 5, true);
-      const pos = coneGeo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const vx = pos.getX(i);
-        const vy = pos.getY(i);
-        const vz = pos.getZ(i);
-        const radial = Math.hypot(vx, vz);
-        if (radial > 0.05) {
-          const angle = Math.atan2(vz, vx);
-          const heightFrac = (vy + cfg.h * 0.5) / cfg.h; // 0 = bottom rim, 1 = apex
-          const rimWeight = Math.pow(1 - heightFrac, 1.35);
-          // Scalloped pine frond lobes + graceful drooping branch tips
-          const lobe = 1.0 + 0.14 * rimWeight * Math.cos(angle * cfg.lobes + idx * 0.7);
-          const droop = -0.68 * rimWeight * (0.65 + 0.35 * Math.cos(angle * cfg.lobes + idx * 0.7));
-          pos.setXYZ(i, vx * lobe, vy + droop, vz * lobe);
-        }
+    // 3. Ultra-Realistic 3D Volumetric Feathery Pine Branch Boughs (NO smooth polygonal cones!)
+    // Build an arched, slightly folded 3D pine bough geometry (two gently bent crossed cards per bough)
+    // so every branch has lush 3D pine-needle feathers from every angle!
+    const buildArchedBranchCard = (tiltRoll = 0) => {
+      const geo = new THREE.PlaneGeometry(2.6, 3.1, 4, 5);
+      // Shift pivot to stem base (y = 0 -> extends outward along +Z with natural downward spruce arch)
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i);
+        const py = p.getY(i); // -1.55 (stem) to +1.55 (tip)
+        const along = (py + 1.55) / 3.1; // 0 at trunk -> 1 at outer needle tip
+        // Natural V-trough cross-section + graceful downward gravity droop near tips
+        const vFold = Math.abs(px) * 0.16;
+        const droopY = -along * along * 0.72 + vFold;
+        const outZ = along * 3.1;
+        p.setXYZ(i, px, droopY, outZ);
       }
-      coneGeo.computeVertexNormals();
-      const tierMesh = new THREE.Mesh(coneGeo, cfg.mat);
-      tierMesh.position.y = cfg.y;
-      tierMesh.rotation.y = idx * 0.52;
-      this.traditionalTreeGroup.add(tierMesh);
+      if (tiltRoll !== 0) {
+        geo.rotateZ(tiltRoll);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    const cardA = buildArchedBranchCard(0.18);
+    const cardB = buildArchedBranchCard(-0.22);
+    // Merge the two slightly crossed arched cards into one lush 3D bough mesh
+    const mergedBoughGeo = new THREE.BufferGeometry();
+    const posA = cardA.attributes.position.array;
+    const posB = cardB.attributes.position.array;
+    const uvA = cardA.attributes.uv.array;
+    const uvB = cardB.attributes.uv.array;
+    const normA = cardA.attributes.normal.array;
+    const normB = cardB.attributes.normal.array;
+    const idxA = cardA.index.array;
+    const idxB = cardB.index.array;
+
+    const mergedPos = new Float32Array(posA.length + posB.length);
+    mergedPos.set(posA, 0);
+    mergedPos.set(posB, posA.length);
+    const mergedUv = new Float32Array(uvA.length + uvB.length);
+    mergedUv.set(uvA, 0);
+    mergedUv.set(uvB, uvA.length);
+    const mergedNorm = new Float32Array(normA.length + normB.length);
+    mergedNorm.set(normA, 0);
+    mergedNorm.set(normB, normA.length);
+    const vertOffset = posA.length / 3;
+    const mergedIdx = new Uint16Array(idxA.length + idxB.length);
+    mergedIdx.set(idxA, 0);
+    for (let i = 0; i < idxB.length; i++) {
+      mergedIdx[idxA.length + i] = idxB[i] + vertOffset;
     }
 
-    // 3. 380 Instanced 3D Evergreen Pine Leaf Sprigs fanning around the boughs for fluffy foliage volume
-    const sprigShape = new THREE.Shape();
-    sprigShape.moveTo(0, 0);
-    sprigShape.quadraticCurveTo(0.42, 0.45, 0.32, 1.1);
-    sprigShape.quadraticCurveTo(0.14, 1.55, 0, 1.85);
-    sprigShape.quadraticCurveTo(-0.14, 1.55, -0.32, 1.1);
-    sprigShape.quadraticCurveTo(-0.42, 0.45, 0, 0);
+    mergedBoughGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
+    mergedBoughGeo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+    mergedBoughGeo.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
+    mergedBoughGeo.setIndex(new THREE.BufferAttribute(mergedIdx, 1));
+    cardA.dispose();
+    cardB.dispose();
 
-    const sprigGeo = new THREE.ShapeGeometry(sprigShape, 4);
-    sprigGeo.rotateX(Math.PI * 0.42); // tilt outward & slightly drooping like real pine branches
-
+    this.pineTierMatMid = new THREE.MeshStandardMaterial({
+      color: this.theme.foliageMid,
+      map: this.pineBranchTex,
+      alphaTest: 0.34,
+      roughness: 0.84,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
     this.sprigMat = new THREE.MeshStandardMaterial({
       color: this.theme.foliageTip,
-      map: this.pineTex,
-      roughness: 0.68,
-      metalness: 0.08,
+      map: this.pineBranchTex,
+      alphaTest: 0.34,
+      roughness: 0.78,
+      metalness: 0.06,
       side: THREE.DoubleSide,
     });
 
-    const sprigCount = this.isMobile ? 240 : 380;
-    const sprigMesh = new THREE.InstancedMesh(sprigGeo, this.sprigMat, sprigCount);
-    for (let i = 0; i < sprigCount; i++) {
-      const u = Math.pow(Math.random(), 0.78);
-      const y = -TREE_HALF_H + 1.2 + u * (TREE_HEIGHT - 2.2);
-      const coneR = Math.max(0.45, TREE_MAX_R * Math.pow(1 - u, 0.94));
-      const angle = i * 2.3999632 + Math.random() * 0.35;
-      const r = coneR * (0.72 + Math.random() * 0.24);
+    // Place 1,280 (desktop) / 760 (mobile) overlapping feathery spruce boughs in botanical whorls
+    const totalBoughs = this.isMobile ? 760 : 1280;
+    const darkCount = Math.floor(totalBoughs * 0.55);
+    const lightCount = totalBoughs - darkCount;
 
-      this.dummy.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-      this.dummy.rotation.set(
-        (Math.random() - 0.5) * 0.28,
-        -angle + Math.PI / 2,
-        (Math.random() - 0.5) * 0.3
-      );
-      const sc = (0.7 + (1 - u) * 0.72) * (0.85 + Math.random() * 0.35);
-      this.dummy.scale.set(sc, sc, sc);
+    const boughMeshDark = new THREE.InstancedMesh(mergedBoughGeo, this.pineTierMatMid, darkCount);
+    const boughMeshLight = new THREE.InstancedMesh(mergedBoughGeo, this.sprigMat, lightCount);
+
+    let dIdx = 0;
+    let lIdx = 0;
+
+    for (let i = 0; i < totalBoughs; i++) {
+      const isOuterTip = i % 9 >= 5;
+      // Richer density near fuller lower/middle skirt, graceful slender spire at top
+      const u = Math.pow(i / totalBoughs, 0.78);
+      const y = -TREE_HALF_H + 1.05 + u * (TREE_HEIGHT - 1.35) + (Math.random() - 0.5) * 0.45;
+      // Overall tree radius envelope with gentle natural tier undulation
+      const tierWave = 1.0 + 0.07 * Math.sin(u * Math.PI * 16);
+      const maxR = Math.max(0.18, TREE_MAX_R * Math.pow(1 - u, 0.94) * tierWave);
+
+      // Anchor each bough slightly inside the envelope so its 3.1-unit feathery tip fans outward
+      const anchorR = maxR * (isOuterTip ? 0.56 + Math.random() * 0.16 : 0.34 + Math.random() * 0.24);
+      const angle = i * 2.3999632297 + (Math.random() - 0.5) * 0.22;
+
+      this.dummy.position.set(Math.cos(angle) * anchorR, y, Math.sin(angle) * anchorR);
+
+      // Natural Norway Spruce botanical pitch: lower boughs droop gently down, upper crown angles slightly up
+      const pitch = THREE.MathUtils.lerp(0.28, -0.32, u) + (Math.random() - 0.5) * 0.18;
+      const roll = (Math.random() - 0.5) * 0.42;
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.rotateY(Math.atan2(Math.cos(angle), Math.sin(angle)));
+      this.dummy.rotateX(pitch);
+      this.dummy.rotateZ(roll);
+
+      // Scale branch length smoothly from wide bottom boughs (~1.6x) to delicate crown shoots (~0.36x)
+      const lenScale = THREE.MathUtils.lerp(1.62, 0.34, Math.pow(u, 0.85)) * (0.86 + Math.random() * 0.32);
+      const widthScale = lenScale * (0.92 + Math.random() * 0.22);
+      this.dummy.scale.set(widthScale, lenScale * 0.95, lenScale);
       this.dummy.updateMatrix();
-      sprigMesh.setMatrixAt(i, this.dummy.matrix);
+
+      if (isOuterTip && lIdx < lightCount) {
+        boughMeshLight.setMatrixAt(lIdx++, this.dummy.matrix);
+      } else if (dIdx < darkCount) {
+        boughMeshDark.setMatrixAt(dIdx++, this.dummy.matrix);
+      } else if (lIdx < lightCount) {
+        boughMeshLight.setMatrixAt(lIdx++, this.dummy.matrix);
+      }
     }
-    sprigMesh.instanceMatrix.needsUpdate = true;
-    this.traditionalTreeGroup.add(sprigMesh);
+
+    boughMeshDark.count = dIdx;
+    boughMeshLight.count = lIdx;
+    boughMeshDark.instanceMatrix.needsUpdate = true;
+    boughMeshLight.instanceMatrix.needsUpdate = true;
+    this.traditionalTreeGroup.add(boughMeshDark, boughMeshLight);
+
+    // 3b. Natural Pine Cones tucked among the spruce boughs (28 realistic warm brown pinecones)
+    const pineConeMat = new THREE.MeshStandardMaterial({
+      color: 0x6b4426,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+    const pineConeGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    pineConeGeo.scale(0.85, 1.45, 0.85);
+    const pineConeMesh = new THREE.InstancedMesh(pineConeGeo, pineConeMat, 28);
+    for (let i = 0; i < 28; i++) {
+      const u = 0.08 + (i / 28) * 0.74;
+      const y = -TREE_HALF_H + 1.3 + u * (TREE_HEIGHT - 2.0);
+      const r = TREE_MAX_R * Math.pow(1 - u, 0.94) * 0.92;
+      const a = i * 2.3999632 + 0.85;
+      this.dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      this.dummy.rotation.set(0.25, -a, (i % 2 === 0 ? 1 : -1) * 0.22);
+      this.dummy.scale.setScalar(0.95 + Math.random() * 0.35);
+      this.dummy.updateMatrix();
+      pineConeMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    pineConeMesh.instanceMatrix.needsUpdate = true;
+    this.traditionalTreeGroup.add(pineConeMesh);
 
     // 4. Traditional Hanging Ornaments on the Pine Boughs!
     // 4a) Red-and-White Striped Candy Canes (24)
