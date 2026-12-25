@@ -2,7 +2,8 @@ import { getStore } from '@netlify/blobs';
 import crypto from 'node:crypto';
 
 const STORE_NAME = 'shiguang-photos';
-const MANIFEST_KEY = '__manifest__';
+const TITLES_CACHE_KEY = '__titles__';
+const LEGACY_MANIFEST_KEY = '__manifest__';
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
 
 const CORS_HEADERS = {
@@ -26,15 +27,16 @@ function getPhotoStore() {
   return getStore({ name: STORE_NAME, consistency: 'strong' });
 }
 
-async function readManifest(store) {
-  const data = await store.get(MANIFEST_KEY, { type: 'json' });
-  if (!data || !Array.isArray(data.photos)) {
-    return { version: 1, photos: [] };
+function parseCreatedAtFromId(id) {
+  // IDs follow `p_<timestampBase36>_<hex>`
+  const parts = String(id).split('_');
+  if (parts.length >= 2) {
+    const parsed = parseInt(parts[1], 36);
+    if (Number.isFinite(parsed) && parsed > 1_500_000_000_000) {
+      return parsed;
+    }
   }
-  return {
-    version: Number(data.version) || 1,
-    photos: data.photos,
-  };
+  return 0;
 }
 
 function parseImageDataUrl(dataUrl) {
@@ -45,13 +47,100 @@ function parseImageDataUrl(dataUrl) {
   return { mime, buffer };
 }
 
+/**
+ * Race-free, authoritative photo listing built directly from `store.list({ prefix: 'img/' })`.
+ * Every photo is stored as its own immutable blob key `img/<id>` with metadata `{ mime, title, createdAt }`,
+ * so concurrent uploads from multiple devices can NEVER overwrite or drop each other's photos.
+ */
+async function listAuthoritativePhotos(store) {
+  const [{ blobs }, titlesCache, legacyManifest] = await Promise.all([
+    store.list({ prefix: 'img/' }),
+    store.get(TITLES_CACHE_KEY, { type: 'json' }).catch(() => null),
+    store.get(LEGACY_MANIFEST_KEY, { type: 'json' }).catch(() => null),
+  ]);
+
+  const titleMap = Object.assign({}, titlesCache || {});
+  if (legacyManifest && Array.isArray(legacyManifest.photos)) {
+    for (const p of legacyManifest.photos) {
+      if (p?.id && !titleMap[p.id]) {
+        titleMap[p.id] = {
+          title: p.title || '圣诞回忆',
+          createdAt: p.createdAt || parseCreatedAtFromId(p.id),
+        };
+      }
+    }
+  }
+
+  const ids = blobs
+    .map((b) => b.key.replace(/^img\//, ''))
+    .filter((id) => SAFE_ID_RE.test(id));
+
+  // Hydrate metadata for any recovered or newly uploaded blobs missing from titleMap
+  const missingIds = ids.filter((id) => !titleMap[id]);
+  let cacheDirty = false;
+
+  if (missingIds.length > 0) {
+    const CONCURRENCY = 20;
+    for (let i = 0; i < missingIds.length; i += CONCURRENCY) {
+      const chunk = missingIds.slice(i, i + CONCURRENCY);
+      await Promise.all(
+        chunk.map(async (id) => {
+          try {
+            const meta = await store.getMetadata(`img/${id}`);
+            titleMap[id] = {
+              title: meta?.metadata?.title || '圣诞回忆',
+              createdAt: Number(meta?.metadata?.createdAt) || parseCreatedAtFromId(id) || Date.now(),
+            };
+          } catch {
+            titleMap[id] = {
+              title: '圣诞回忆',
+              createdAt: parseCreatedAtFromId(id) || 0,
+            };
+          }
+        })
+      );
+    }
+    cacheDirty = true;
+  }
+
+  // Prune stale deleted IDs from cache
+  const idSet = new Set(ids);
+  for (const cachedId of Object.keys(titleMap)) {
+    if (!idSet.has(cachedId)) {
+      delete titleMap[cachedId];
+      cacheDirty = true;
+    }
+  }
+
+  if (cacheDirty) {
+    // Non-critical performance cache; even if raced, `store.list` stays 100% authoritative
+    await store.setJSON(TITLES_CACHE_KEY, titleMap).catch(() => {});
+  }
+
+  const photos = ids
+    .map((id) => ({
+      id,
+      title: titleMap[id]?.title || '圣诞回忆',
+      url: `./api/photos/${encodeURIComponent(id)}/image`,
+      createdAt: Number(titleMap[id]?.createdAt) || parseCreatedAtFromId(id) || 0,
+    }))
+    .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+
+  const version = crypto
+    .createHash('sha1')
+    .update(photos.map((p) => p.id).join(','))
+    .digest('hex')
+    .slice(0, 12);
+
+  return { version, photos };
+}
+
 export default async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
   }
 
   const url = new URL(req.url);
-  // Normalize path whether called at /api/photos... or /.netlify/functions/photos...
   const relPath = url.pathname
     .replace(/^\/\.netlify\/functions\/photos/, '')
     .replace(/^\/api\/photos/, '');
@@ -59,16 +148,10 @@ export default async (req) => {
   const store = getPhotoStore();
 
   try {
-    // 1) GET / — list all cloud-synced photos
+    // 1) GET / — list all cloud-synced photos directly from authoritative blob keys
     if (req.method === 'GET' && (relPath === '' || relPath === '/')) {
-      const manifest = await readManifest(store);
-      const photos = manifest.photos.map((p) => ({
-        id: p.id,
-        title: p.title,
-        url: `./api/photos/${encodeURIComponent(p.id)}/image`,
-        createdAt: p.createdAt,
-      }));
-      return jsonResponse({ version: manifest.version, photos });
+      const result = await listAuthoritativePhotos(store);
+      return jsonResponse(result);
     }
 
     // 2) GET /:id/image — serve binary photo blob directly
@@ -92,20 +175,23 @@ export default async (req) => {
       });
     }
 
-    // 3) POST / — upload 1 photo OR a batch `{ items: [{ title, dataUrl }, ...] }` to Netlify Blobs
+    // 3) POST / — upload 1 photo OR a batch `{ items: [{ title, dataUrl }, ...] }` atomically per photo
     if (req.method === 'POST' && (relPath === '' || relPath === '/')) {
       const body = await req.json();
       const rawItems = Array.isArray(body?.items)
         ? body.items.slice(0, 12)
         : [{ title: body?.title, dataUrl: body?.dataUrl }];
 
+      const baseNow = Date.now();
       const validItems = [];
-      for (const it of rawItems) {
+      for (let i = 0; i < rawItems.length; i++) {
+        const it = rawItems[i];
         const title = String(it?.title || '圣诞回忆').trim().slice(0, 60) || '圣诞回忆';
         const img = parseImageDataUrl(String(it?.dataUrl || ''));
         if (img && img.buffer.length > 0) {
-          const id = `p_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-          validItems.push({ id, title, mime: img.mime, buffer: img.buffer, createdAt: Date.now() });
+          const createdAt = baseNow + i;
+          const id = `p_${createdAt.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+          validItems.push({ id, title, mime: img.mime, buffer: img.buffer, createdAt });
         }
       }
 
@@ -113,36 +199,28 @@ export default async (req) => {
         return jsonResponse({ error: 'Invalid image data' }, 400);
       }
 
+      // Write each photo to its own isolated blob key — zero shared manifest lock/race!
       await Promise.all(
         validItems.map((it) =>
           store.set(`img/${it.id}`, it.buffer, {
-            metadata: { mime: it.mime, title: it.title },
+            metadata: { mime: it.mime, title: it.title, createdAt: it.createdAt },
           })
         )
       );
 
-      const manifest = await readManifest(store);
-      const createdPhotos = [];
-      for (const it of validItems) {
-        manifest.photos.push({
-          id: it.id,
-          title: it.title,
-          mime: it.mime,
-          createdAt: it.createdAt,
-        });
-        createdPhotos.push({
-          id: it.id,
-          title: it.title,
-          url: `./api/photos/${encodeURIComponent(it.id)}/image`,
-          createdAt: it.createdAt,
-        });
-      }
-      manifest.version = (manifest.version || 1) + 1;
-      await store.setJSON(MANIFEST_KEY, manifest);
+      const createdPhotos = validItems.map((it) => ({
+        id: it.id,
+        title: it.title,
+        url: `./api/photos/${encodeURIComponent(it.id)}/image`,
+        createdAt: it.createdAt,
+      }));
+
+      // Return current authoritative version so clients stay cleanly synced
+      const { version } = await listAuthoritativePhotos(store);
 
       return jsonResponse(
         {
-          version: manifest.version,
+          version,
           photo: createdPhotos[0],
           photos: createdPhotos,
         },
@@ -150,32 +228,32 @@ export default async (req) => {
       );
     }
 
-    // 4) DELETE /:id — remove a single photo
+    // 4) DELETE /:id — remove a single photo blob cleanly
     const delMatch = /^\/([^/]+)$/.exec(relPath);
     if (req.method === 'DELETE' && delMatch) {
       const id = decodeURIComponent(delMatch[1]);
       if (!SAFE_ID_RE.test(id)) {
         return jsonResponse({ error: 'Invalid photo ID' }, 400);
       }
-      const manifest = await readManifest(store);
-      const idx = manifest.photos.findIndex((p) => p.id === id);
-      if (idx !== -1) {
-        manifest.photos.splice(idx, 1);
-        manifest.version = (manifest.version || 1) + 1;
-        await store.delete(`img/${id}`);
-        await store.setJSON(MANIFEST_KEY, manifest);
-      }
-      return jsonResponse({ ok: true, version: manifest.version });
+      await store.delete(`img/${id}`);
+      const { version } = await listAuthoritativePhotos(store);
+      return jsonResponse({ ok: true, version });
     }
 
-    // 5) DELETE / — clear all photos
+    // 5) DELETE / — clear all photo blobs
     if (req.method === 'DELETE' && (relPath === '' || relPath === '/')) {
-      const manifest = await readManifest(store);
-      await Promise.all(manifest.photos.map((p) => store.delete(`img/${p.id}`)));
-      manifest.photos = [];
-      manifest.version = (manifest.version || 1) + 1;
-      await store.setJSON(MANIFEST_KEY, manifest);
-      return jsonResponse({ ok: true, version: manifest.version });
+      const { blobs } = await store.list({ prefix: 'img/' });
+      const CONCURRENCY = 20;
+      for (let i = 0; i < blobs.length; i += CONCURRENCY) {
+        const chunk = blobs.slice(i, i + CONCURRENCY);
+        await Promise.all(chunk.map((b) => store.delete(b.key)));
+      }
+      await Promise.all([
+        store.delete(TITLES_CACHE_KEY).catch(() => {}),
+        store.delete(LEGACY_MANIFEST_KEY).catch(() => {}),
+      ]);
+      const { version } = await listAuthoritativePhotos(store);
+      return jsonResponse({ ok: true, version });
     }
 
     return jsonResponse({ error: 'Method not allowed' }, 405);
